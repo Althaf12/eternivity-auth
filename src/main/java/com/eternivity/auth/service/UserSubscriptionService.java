@@ -25,6 +25,7 @@ public class UserSubscriptionService {
     public static final String SERVICE_CODE_EXPENSE_TRACKER = "ExpenseTracker";
     public static final String SERVICE_CODE_PASSWORD_VAULT = "PasswordVault";
     public static final String SERVICE_CODE_CRICKET_SCORER = "CricketScorer";
+    public static final String SERVICE_CODE_TASK_REMINDER = "TaskReminder";
 
     // Default plan and status for free subscriptions
     public static final String PLAN_FREE = "free";
@@ -37,7 +38,8 @@ public class UserSubscriptionService {
     private static final List<String> ALL_SERVICE_CODES = List.of(
             SERVICE_CODE_EXPENSE_TRACKER,
             SERVICE_CODE_PASSWORD_VAULT,
-            SERVICE_CODE_CRICKET_SCORER
+            SERVICE_CODE_CRICKET_SCORER,
+            SERVICE_CODE_TASK_REMINDER
             // Add more service codes here as new applications are added
     );
 
