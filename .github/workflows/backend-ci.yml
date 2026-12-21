@@ -22,5 +22,26 @@ jobs:
         run: |
           sudo systemctl restart eternivity-auth
 
+      # systemctl restart succeeds as soon as systemd accepts it, even if the app then crashes.
+      # Wait for the app to answer on its port (Tomcat opens it only once startup has finished);
+      # any status below 500 means it is up, 401 included. Fail the run otherwise.
+      - name: Check the backend started
+        timeout-minutes: 4
+        run: |
+          for i in $(seq 1 60); do
+            sleep 3
+            code=$(curl -s -o /dev/null -m 3 -w "%{http_code}" http://127.0.0.1:8080/api/auth/me || true)
+            if [ "$code" != "000" ] && [ "$code" -lt 500 ]; then
+              sleep 5
+              if systemctl is-active --quiet eternivity-auth; then
+                echo "eternivity-auth is up (HTTP $code after about $((i * 3)) seconds)."
+                exit 0
+              fi
+            fi
+          done
+          echo "::error::eternivity-auth did not start within 3 minutes (state: $(systemctl is-active eternivity-auth || true))."
+          echo "The log is not printed here, as it would end up in GitHub. On the Pi run: journalctl -u eternivity-auth -n 100"
+          exit 1
+
       - name: Done
         run: echo "Eternivity Auth deployed successfully."
