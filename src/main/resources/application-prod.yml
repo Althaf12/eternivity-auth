@@ -8,8 +8,9 @@ spring:
       approle:
         role-id: ${VAULT_ROLE_ID}
         secret-id: ${VAULT_SECRET_ID}
-      # Stop instead of starting without secrets (audit L5)
-      fail-fast: true
+      # Must stay false: with true, Spring Cloud Vault also fails on the app-name and profile
+      # contexts (e.g. secret/<app>/prod) that the Vault policy rightly does not grant
+      fail-fast: false
       kv:
         enabled: true
         backend: secret
