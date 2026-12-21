@@ -19,9 +19,12 @@ public class RefreshTokenCleanupService {
     private static final Logger logger = LoggerFactory.getLogger(RefreshTokenCleanupService.class);
 
     private final RefreshTokenRepository refreshTokenRepository;
+    private final com.eternivity.auth.repository.PasswordResetTokenRepository passwordResetTokenRepository;
 
-    public RefreshTokenCleanupService(RefreshTokenRepository refreshTokenRepository) {
+    public RefreshTokenCleanupService(RefreshTokenRepository refreshTokenRepository,
+                                      com.eternivity.auth.repository.PasswordResetTokenRepository passwordResetTokenRepository) {
         this.refreshTokenRepository = refreshTokenRepository;
+        this.passwordResetTokenRepository = passwordResetTokenRepository;
     }
 
     /**
@@ -34,6 +37,8 @@ public class RefreshTokenCleanupService {
         logger.info("Starting cleanup of expired refresh tokens");
         int deletedCount = refreshTokenRepository.deleteExpiredTokens(LocalDateTime.now());
         logger.info("Deleted {} expired refresh tokens", deletedCount);
+        // Expired password-reset links cannot be used either
+        passwordResetTokenRepository.deleteExpiredTokens(LocalDateTime.now());
     }
 }
 

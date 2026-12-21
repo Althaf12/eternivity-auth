@@ -8,7 +8,8 @@ spring:
       approle:
         role-id: ${VAULT_ROLE_ID}
         secret-id: ${VAULT_SECRET_ID}
-      fail-fast: false
+      # Stop instead of starting without secrets (audit L5)
+      fail-fast: true
       kv:
         enabled: true
         backend: secret

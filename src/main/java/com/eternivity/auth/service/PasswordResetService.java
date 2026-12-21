@@ -6,6 +6,8 @@ import com.eternivity.auth.exception.BadRequestException;
 import com.eternivity.auth.exception.UserNotFoundException;
 import com.eternivity.auth.exception.InvalidTokenException;
 import com.eternivity.auth.repository.PasswordResetTokenRepository;
+import com.eternivity.auth.repository.RefreshTokenRepository;
+import com.eternivity.auth.security.PasswordRules;
 import com.eternivity.auth.repository.UserRepository;
 import com.eternivity.auth.exception.MailSendingException;
 import org.slf4j.Logger;
@@ -35,6 +37,9 @@ public class PasswordResetService {
     private final PasswordResetTokenRepository tokenRepository;
     private final JavaMailSender mailSender; // required
     private final PasswordEncoder passwordEncoder;
+    private final RefreshTokenRepository refreshTokenRepository;
+    private final com.eternivity.auth.ratelimit.RateLimiter resetMailsPerAddress =
+            new com.eternivity.auth.ratelimit.RateLimiter(3, 60 * 60_000L);
 
     @Value("${app.password-reset.token-expiry-minutes}")
     private int tokenExpiryMinutes;
@@ -49,11 +54,13 @@ public class PasswordResetService {
     public PasswordResetService(UserRepository userRepository,
                                 PasswordResetTokenRepository tokenRepository,
                                 JavaMailSender mailSender,
-                                PasswordEncoder passwordEncoder) {
+                                PasswordEncoder passwordEncoder,
+                                RefreshTokenRepository refreshTokenRepository) {
         this.userRepository = userRepository;
         this.tokenRepository = tokenRepository;
         this.mailSender = mailSender;
         this.passwordEncoder = passwordEncoder;
+        this.refreshTokenRepository = refreshTokenRepository;
     }
 
     /**
@@ -66,6 +73,12 @@ public class PasswordResetService {
      */
     @Transactional
     public void initiatePasswordReset(String email) {
+        // At most 3 reset mails per address an hour, so nobody's inbox can be flooded (audit H4).
+        // Over the limit is silent: the caller already answers the same way either way.
+        if (email == null || !resetMailsPerAddress.tryAcquire(email.trim().toLowerCase(java.util.Locale.ROOT))) {
+            log.warn("Password reset mail skipped: per-address limit reached");
+            return;
+        }
         User user = userRepository.findByEmailIgnoreCase(email.trim())
                 .orElseThrow(() -> new UserNotFoundException("No account found with email: " + email));
 
@@ -90,7 +103,7 @@ public class PasswordResetService {
         // Send email with reset link
         sendPasswordResetEmail(user.getEmail(), user.getUsername(), rawToken);
 
-        log.info("Password reset email flow initiated for user: {}", user.getEmail());
+        log.info("Password reset email flow initiated for userId={}", user.getUserId());
     }
 
     /**
@@ -118,19 +131,26 @@ public class PasswordResetService {
                 .orElseThrow(() -> new UserNotFoundException("User not found"));
 
         // Check if new password is same as existing password
-        if (user.getPasswordHash() != null && passwordEncoder.matches(newPassword, user.getPasswordHash())) {
+        if (user.getPasswordHash() != null && passwordEncoder.matches(PasswordRules.forCheck(newPassword), user.getPasswordHash())) {
             throw new BadRequestException("New password must be different from your current password");
         }
 
         // Update password
+        PasswordRules.requireAcceptable(newPassword);
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         userRepository.save(user);
 
         // Mark token as used
-        resetToken.setUsedAt(LocalDateTime.now());
+        LocalDateTime now = LocalDateTime.now();
+        resetToken.setUsedAt(now);
         tokenRepository.save(resetToken);
 
-        log.info("Password reset successfully for user: {}", user.getEmail());
+        // A reset usually means the account may be in someone else's hands: end every session
+        // and every other reset link, so a thief is signed out too (audit H8)
+        tokenRepository.invalidateAllTokensForUser(resetToken.getUserId(), now);
+        refreshTokenRepository.revokeAllByUserId(resetToken.getUserId(), now);
+
+        log.info("Password reset for userId={}; all sessions ended", user.getUserId());
     }
 
     /**
@@ -170,9 +190,9 @@ public class PasswordResetService {
 
         try {
             mailSender.send(message);
-            log.info("Password reset email sent successfully to: {}", toEmail);
+            log.info("Password reset email sent");
         } catch (Exception e) {
-            log.error("Failed to send password reset email to: {}", toEmail, e);
+            log.error("Failed to send password reset email", e);
             throw new MailSendingException("Failed to send password reset email. Please try again later.", e);
         }
     }

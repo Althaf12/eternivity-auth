@@ -157,7 +157,8 @@ public class GoogleOAuthService {
             throw new OAuthAuthenticationException("Email not provided by Google");
         }
 
-        if (emailVerified != null && !emailVerified) {
+        // Only an address Google itself has verified proves ownership (audit L4)
+        if (!Boolean.TRUE.equals(emailVerified)) {
             throw new OAuthAuthenticationException("Google email is not verified");
         }
 
@@ -202,6 +203,19 @@ public class GoogleOAuthService {
             // Link Google OAuth to existing user account and save profile image
             User user = existingUser.get();
             logger.info("Google OAuth: Linking Google account to existing user: {}", user.getUserId());
+
+            // Registration does not verify the email, so anyone could have created this account with
+            // the owner's address and a password of their own (audit H3). Google has now proved who owns
+            // the address. If the account was never linked to Google before, its password was never
+            // proven to be the owner's: remove it and end every session. The owner can set a new
+            // password from their profile. MFA stays, as it protects a genuine owner.
+            boolean emailProvenBefore = oAuthAccountRepository.existsByUser_UserIdAndProvider(user.getUserId(), PROVIDER_GOOGLE);
+            if (!emailProvenBefore && user.getPasswordHash() != null) {
+                user.setPasswordHash(null);
+                userRepository.save(user);
+                refreshTokenRepository.revokeAllByUserId(user.getUserId().toString(), java.time.LocalDateTime.now());
+                logger.warn("Google OAuth: first Google link for user {}; unverified password removed and sessions ended", user.getUserId());
+            }
             linkOAuthAccount(user, googleUserId, pictureUrl);
 
             // Check if user has MFA enabled

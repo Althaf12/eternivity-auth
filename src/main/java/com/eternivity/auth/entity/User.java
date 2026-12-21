@@ -20,9 +20,8 @@ public class User {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
-    // Persist UUID as 36-char textual UUID to match CHAR(36) column
-    @Convert(converter = UUIDAttributeConverter.class)
-    // Force JDBC binding as VARCHAR so connector sends text, avoiding binary/utf8 errors
+    // Stored as the 36-character text form to match the CHAR(36) column. Hibernate 7 does not
+    // allow an AttributeConverter on an @Id, and binding as VARCHAR gives the same text.
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.VARCHAR)
     @Column(name = "user_id", length = 36, columnDefinition = "char(36)")
     private UUID userId;

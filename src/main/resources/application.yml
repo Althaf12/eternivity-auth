@@ -1,13 +1,16 @@
 spring:
   application:
     name: eternivity-auth
+  # Jackson 3 (Spring Boot 4) already writes dates as ISO-8601 text; keep Jackson 2's tolerance of null for primitives
   jackson:
-    serialization:
-      write-dates-as-timestamps: false
+    deserialization:
+      fail-on-null-for-primitives: false
   jpa:
+    # The server is MariaDB. Hibernate 7's MySQL dialect assumes MySQL 8 syntax MariaDB rejects.
+    database-platform: org.hibernate.dialect.MariaDBDialect
     hibernate:
       ddl-auto: none
-    show-sql: true
+    show-sql: false
     properties:
       hibernate:
         format_sql: true

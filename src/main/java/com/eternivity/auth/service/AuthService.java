@@ -8,6 +8,9 @@ import com.eternivity.auth.entity.RefreshToken;
 import com.eternivity.auth.entity.User;
 import com.eternivity.auth.entity.UserSubscription;
 import com.eternivity.auth.exception.InvalidCredentialsException;
+import com.eternivity.auth.exception.TooManyAttemptsException;
+import com.eternivity.auth.ratelimit.RateLimiter;
+import com.eternivity.auth.security.PasswordRules;
 import com.eternivity.auth.exception.UserAlreadyExistsException;
 import com.eternivity.auth.exception.UserNotFoundException;
 import com.eternivity.auth.repository.RefreshTokenRepository;
@@ -34,6 +37,24 @@ public class AuthService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final OAuthAccountRepository oAuthAccountRepository;
     private final PasswordEncoder passwordEncoder;
+
+    static final String INVALID_LOGIN =
+            "Invalid username, email or password. If you signed up with Google, use Google sign-in.";
+
+    /** 10 failed passwords per account in 15 minutes, then a pause until the window passes. */
+    private final RateLimiter failedLogins = new RateLimiter(10, 15 * 60_000L);
+
+    private volatile String timingEqualiserHash;
+
+    /** A real bcrypt hash of a random value, so unknown accounts cost the same time as real ones. */
+    private String timingEqualiserHash() {
+        String h = timingEqualiserHash;
+        if (h == null) {
+            h = passwordEncoder.encode(UUID.randomUUID().toString());
+            timingEqualiserHash = h;
+        }
+        return h;
+    }
     private final JwtTokenProvider tokenProvider;
     private final UserSubscriptionService userSubscriptionService;
 
@@ -133,6 +154,7 @@ public class AuthService {
         User user = new User();
         user.setUsername(request.getUsername());
         user.setEmail(request.getEmail());
+        PasswordRules.requireAcceptable(request.getPassword());
         user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
 
         User savedUser = userRepository.save(user);
@@ -151,27 +173,28 @@ public class AuthService {
     @Transactional
     public LoginResult loginWithMfa(LoginRequest request, String deviceInfo) {
         String identifier = request.getIdentifier().trim();
+        String accountKey = identifier.toLowerCase(java.util.Locale.ROOT);
 
-        User user;
-        if (identifier.contains("@")) {
-            // Treat as email (case-insensitive)
-            user = userRepository.findByEmailIgnoreCase(identifier)
-                    .orElseThrow(() -> new InvalidCredentialsException("Invalid email or password"));
-        } else {
-            // Treat as username
-            user = userRepository.findByUsername(identifier)
-                    .orElseThrow(() -> new InvalidCredentialsException("Invalid username or password"));
+        // Per account, not per address: guessing spread over many addresses is still slowed (audit H4)
+        if (failedLogins.isBlocked(accountKey)) {
+            throw new TooManyAttemptsException("Too many failed sign-ins for this account. Try again in 15 minutes.");
         }
 
-        // Check if user has a password set (Google-only users have NULL password_hash)
-        if (user.getPasswordHash() == null || user.getPasswordHash().isEmpty()) {
-            throw new InvalidCredentialsException("No password set. Please use Google login or set a password first.");
-        }
+        Optional<User> found = identifier.contains("@")
+                ? userRepository.findByEmailIgnoreCase(identifier)
+                : userRepository.findByUsername(identifier);
+        User user = found.orElse(null);
+        String hash = user == null ? null : user.getPasswordHash();
 
-        // Verify password
-        if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
-            throw new InvalidCredentialsException("Invalid username/email or password");
+        // One answer, and one bcrypt check, whether or not the account exists or has a password,
+        // so neither the message nor the timing tells an outsider who is registered (audit M6)
+        boolean ok = passwordEncoder.matches(PasswordRules.forCheck(request.getPassword()),
+                hash == null || hash.isEmpty() ? timingEqualiserHash() : hash);
+        if (!ok || hash == null || hash.isEmpty()) {
+            failedLogins.tryAcquire(accountKey);
+            throw new InvalidCredentialsException(INVALID_LOGIN);
         }
+        failedLogins.reset(accountKey);
 
         // Check if MFA is enabled
         if (Boolean.TRUE.equals(user.getMfaEnabled())) {
@@ -333,6 +356,7 @@ public class AuthService {
             throw new InvalidCredentialsException("Password already set. Use change password instead.");
         }
 
+        PasswordRules.requireAcceptable(newPassword);
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         userRepository.save(user);
 
@@ -354,15 +378,16 @@ public class AuthService {
             throw new InvalidCredentialsException("No password set. Use set password instead.");
         }
 
-        if (!passwordEncoder.matches(oldPassword, user.getPasswordHash())) {
+        if (!passwordEncoder.matches(PasswordRules.forCheck(oldPassword), user.getPasswordHash())) {
             throw new InvalidCredentialsException("Old password is incorrect");
         }
 
         // Check if new password is same as old password
-        if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
+        if (passwordEncoder.matches(PasswordRules.forCheck(newPassword), user.getPasswordHash())) {
             throw new InvalidCredentialsException("New password must be different from your current password");
         }
 
+        PasswordRules.requireAcceptable(newPassword);
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         userRepository.save(user);
 

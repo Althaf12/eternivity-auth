@@ -358,12 +358,4 @@ public class JwtTokenProvider {
     public long getRefreshTokenExpirationMillis() {
         return refreshTokenExpiration;
     }
-
-    /**
-     * Get the JWT secret key (Base64 encoded) for downstream services
-     * This allows other services to validate JWTs without accessing the auth DB
-     */
-    public String getEncodedSecretKey() {
-        return Base64.getEncoder().encodeToString(jwtSecret.getBytes(StandardCharsets.UTF_8));
-    }
 }

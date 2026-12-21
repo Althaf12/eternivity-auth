@@ -244,10 +244,11 @@ public class MfaController {
 
     private UUID getAuthenticatedUserId() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || authentication.getPrincipal() == null) {
+        // Without a session the principal is Spring's anonymous user (a String), not a user ID
+        if (authentication == null || !(authentication.getPrincipal() instanceof UUID userId)) {
             throw new SecurityException("Not authenticated");
         }
-        return (UUID) authentication.getPrincipal();
+        return userId;
     }
 
     /**

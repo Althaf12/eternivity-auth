@@ -14,6 +14,7 @@ import com.eternivity.auth.entity.RefreshToken;
 import com.eternivity.auth.entity.User;
 import com.eternivity.auth.exception.BadRequestException;
 import com.eternivity.auth.exception.InvalidCredentialsException;
+import com.eternivity.auth.exception.TooManyAttemptsException;
 import com.eternivity.auth.exception.InvalidTokenException;
 import com.eternivity.auth.exception.MfaException;
 import com.eternivity.auth.exception.OAuthAuthenticationException;
@@ -42,6 +43,7 @@ import org.springframework.web.bind.annotation.*;
 import java.io.IOException;
 import java.net.URI;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -153,6 +155,9 @@ public class AuthController {
                     tokenPair.getUser().getEmail(),
                     tokenPair.getProfileImageUrl()
             ));
+        } catch (TooManyAttemptsException e) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .body(new ErrorResponse(e.getMessage()));
         } catch (InvalidCredentialsException e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(new ErrorResponse(e.getMessage()));
@@ -220,15 +225,28 @@ public class AuthController {
             HttpServletRequest httpRequest,
             HttpServletResponse response) {
         try {
-            // Get refresh token from cookie
-            String refreshToken = getRefreshTokenFromCookie(httpRequest);
-            if (refreshToken == null || refreshToken.isEmpty()) {
+            // While browsers still hold the old domain-wide cookie as well as the new one, both
+            // arrive; the newer, narrower one comes first. Use the first that is still valid.
+            List<String> refreshTokens = getRefreshTokensFromCookies(httpRequest);
+            if (refreshTokens.isEmpty()) {
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                         .body(new ErrorResponse("Refresh token not found"));
             }
 
             String deviceInfo = getDeviceInfo(httpRequest);
-            AuthService.TokenPair tokenPair = authService.refreshTokens(refreshToken, deviceInfo);
+            AuthService.TokenPair tokenPair = null;
+            RuntimeException lastError = null;
+            for (String candidate : refreshTokens) {
+                try {
+                    tokenPair = authService.refreshTokens(candidate, deviceInfo);
+                    break;
+                } catch (InvalidCredentialsException | UserNotFoundException e) {
+                    lastError = e;
+                }
+            }
+            if (tokenPair == null) {
+                throw lastError;
+            }
 
             // Set new HttpOnly cookies (token rotation)
             cookieService.addAccessTokenCookie(response, tokenPair.getAccessToken());
@@ -250,19 +268,18 @@ public class AuthController {
             HttpServletRequest httpRequest,
             HttpServletResponse response) {
         try {
-            // Get refresh token from cookie to revoke it
-            String refreshToken = getRefreshTokenFromCookie(httpRequest);
+            // Revoke every refresh token the browser sent (old and new cookie)
+            List<String> refreshTokens = getRefreshTokensFromCookies(httpRequest);
 
+            // This session always ends; a global sign-out with a valid session ends all the others too
+            for (String refreshToken : refreshTokens) {
+                authService.logout(refreshToken);
+            }
             if (globalLogout) {
-                // Global logout - revoke all refresh tokens for the user
                 Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
                 if (authentication != null && authentication.getPrincipal() instanceof UUID) {
-                    UUID userId = (UUID) authentication.getPrincipal();
-                    authService.logoutAll(userId);
+                    authService.logoutAll((UUID) authentication.getPrincipal());
                 }
-            } else {
-                // Single session logout
-                authService.logout(refreshToken);
             }
 
             // Clear cookies
@@ -397,16 +414,19 @@ public class AuthController {
     /**
      * Get refresh token from HttpOnly cookie
      */
-    private String getRefreshTokenFromCookie(HttpServletRequest request) {
+    private List<String> getRefreshTokensFromCookies(HttpServletRequest request) {
+        List<String> tokens = new java.util.ArrayList<>();
         Cookie[] cookies = request.getCookies();
         if (cookies != null) {
             for (Cookie cookie : cookies) {
-                if (CookieService.REFRESH_TOKEN_COOKIE.equals(cookie.getName())) {
-                    return cookie.getValue();
+                if (CookieService.REFRESH_TOKEN_COOKIE.equals(cookie.getName())
+                        && cookie.getValue() != null && !cookie.getValue().isEmpty()
+                        && !tokens.contains(cookie.getValue())) {
+                    tokens.add(cookie.getValue());
                 }
             }
         }
-        return null;
+        return tokens;
     }
 
     /**
@@ -422,6 +442,14 @@ public class AuthController {
             URI uri = URI.create(redirectUri);
             String host = uri.getHost();
             if (host == null) {
+                return false;
+            }
+            // https only, except a local development host (audit L2)
+            boolean local = host.equals("localhost") || host.equals("127.0.0.1");
+            if (!"https".equalsIgnoreCase(uri.getScheme()) && !(local && "http".equalsIgnoreCase(uri.getScheme()))) {
+                return false;
+            }
+            if (uri.getUserInfo() != null) {
                 return false;
             }
 

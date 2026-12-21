@@ -40,9 +40,8 @@ public class SecurityConfig {
         http
             // Enable CORS - uses the CorsConfigurationSource bean from WebConfig
             .cors(Customizer.withDefaults())
-            // CSRF protection is disabled because this is a stateless REST API using JWT tokens
-            // stored in HttpOnly cookies with SameSite=None for cross-subdomain SSO.
-            // CSRF is mitigated by: HttpOnly cookies, SameSite attribute, and domain validation.
+            // CSRF protection is disabled because this is a stateless REST API. The HttpOnly cookies
+            // are SameSite=Lax, so other websites cannot send requests that carry them.
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
@@ -54,14 +53,21 @@ public class SecurityConfig {
                 .requestMatchers("/api/auth/forgot-password", "/api/auth/reset-password").permitAll()
                 // MFA verification during login (public - uses temp token, not regular auth)
                 .requestMatchers("/api/auth/mfa/verify").permitAll()
-                // JWT key endpoint for downstream services (should be secured in production via network/API gateway)
-                .requestMatchers("/api/auth/jwk").permitAll()
                 // MFA management endpoints (require authentication: setup, enable, disable, status)
                 .requestMatchers("/api/auth/mfa/setup", "/api/auth/mfa/enable", "/api/auth/mfa/disable", "/api/auth/mfa/status").authenticated()
                 // Protected endpoints
-                .requestMatchers("/api/auth/me", "/api/auth/password-reset", "/api/auth/logout", "/api/auth/set-password").authenticated()
+                // Sign-out must work after the access cookie has expired: it revokes the refresh
+                // token the browser sends and clears the cookies (global sign-out still needs a session)
+                .requestMatchers("/api/auth/logout").permitAll()
+                // Spring's error page, so a client sees the real status instead of 401
+                .requestMatchers("/error").permitAll()
+                .requestMatchers("/api/auth/me", "/api/auth/password-reset", "/api/auth/set-password").authenticated()
                 .anyRequest().authenticated()
             )
+            // Not signed in is 401, which every frontend answers by refreshing the session.
+            // (Spring's default here was 403, so the portal showed people as signed out.)
+            .exceptionHandling(e -> e.authenticationEntryPoint(
+                    new org.springframework.security.web.authentication.HttpStatusEntryPoint(org.springframework.http.HttpStatus.UNAUTHORIZED)))
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();

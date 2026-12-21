@@ -10,6 +10,7 @@ public class CookieService {
 
     public static final String ACCESS_TOKEN_COOKIE = "access_token";
     public static final String REFRESH_TOKEN_COOKIE = "refresh_token";
+    public static final String REFRESH_COOKIE_PATH = "/api/auth";
 
     @Value("${jwt.access-token.expiration}")
     private long accessTokenExpirationMs;  // value is in milliseconds
@@ -33,22 +34,37 @@ public class CookieService {
     }
 
     /**
-     * Creates and adds refresh token cookie to response
+     * The refresh token is only ever needed by auth itself, so it goes only to this host and only
+     * to /api/auth, never to the other *.eternivity.com sites. The domain-wide cookie that older
+     * versions set is removed at the same time.
      */
     public void addRefreshTokenCookie(HttpServletResponse response, String refreshToken) {
         int maxAgeSeconds = (int) (refreshTokenExpirationMs / 1000);
-        Cookie cookie = createCookie(REFRESH_TOKEN_COOKIE, refreshToken, maxAgeSeconds);
-        response.addCookie(cookie);
+        response.addCookie(refreshCookie(refreshToken, maxAgeSeconds));
+        clearLegacyRefreshCookie(response);
     }
 
     /**
-     * Clears both access and refresh token cookies
+     * Clears both access and refresh token cookies, including the legacy domain-wide one
      */
     public void clearAuthCookies(HttpServletResponse response) {
-        Cookie accessCookie = createCookie(ACCESS_TOKEN_COOKIE, "", 0);
-        Cookie refreshCookie = createCookie(REFRESH_TOKEN_COOKIE, "", 0);
-        response.addCookie(accessCookie);
-        response.addCookie(refreshCookie);
+        response.addCookie(createCookie(ACCESS_TOKEN_COOKIE, "", 0));
+        response.addCookie(refreshCookie("", 0));
+        clearLegacyRefreshCookie(response);
+    }
+
+    private Cookie refreshCookie(String value, int maxAge) {
+        Cookie cookie = new Cookie(REFRESH_TOKEN_COOKIE, value);
+        cookie.setHttpOnly(true);
+        cookie.setSecure(secureCookie);
+        cookie.setPath(REFRESH_COOKIE_PATH);
+        cookie.setMaxAge(maxAge);
+        cookie.setAttribute("SameSite", "Lax");
+        return cookie;
+    }
+
+    private void clearLegacyRefreshCookie(HttpServletResponse response) {
+        response.addCookie(createCookie(REFRESH_TOKEN_COOKIE, "", 0));
     }
 
     /**
@@ -66,12 +82,9 @@ public class CookieService {
             cookie.setDomain(cookieDomain);
         }
 
-        // SameSite=None requires Secure=true, use Lax for non-secure (localhost)
-        if (secureCookie) {
-            cookie.setAttribute("SameSite", "None");
-        } else {
-            cookie.setAttribute("SameSite", "Lax");
-        }
+        // Lax, not None: every app is a subdomain of the same site, so sign-in still works across
+        // them, but other websites can no longer send requests that carry the session (audit M1)
+        cookie.setAttribute("SameSite", "Lax");
         return cookie;
     }
 }
