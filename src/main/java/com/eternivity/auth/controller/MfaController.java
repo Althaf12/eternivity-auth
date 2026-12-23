@@ -5,11 +5,13 @@ import com.eternivity.auth.dto.MfaSetupResponse;
 import com.eternivity.auth.dto.MfaVerifyRequest;
 import com.eternivity.auth.entity.RefreshToken;
 import com.eternivity.auth.entity.User;
+import com.eternivity.auth.exception.AccountClosingException;
 import com.eternivity.auth.exception.MfaException;
 import com.eternivity.auth.exception.UserNotFoundException;
 import com.eternivity.auth.repository.RefreshTokenRepository;
 import com.eternivity.auth.repository.UserRepository;
 import com.eternivity.auth.security.JwtTokenProvider;
+import com.eternivity.auth.service.AccountDeletionStore;
 import com.eternivity.auth.service.CookieService;
 import com.eternivity.auth.service.MfaService;
 import com.eternivity.auth.service.UserSubscriptionService;
@@ -42,19 +44,22 @@ public class MfaController {
     private final JwtTokenProvider tokenProvider;
     private final CookieService cookieService;
     private final UserSubscriptionService userSubscriptionService;
+    private final AccountDeletionStore deletions;
 
     public MfaController(MfaService mfaService,
                          UserRepository userRepository,
                          RefreshTokenRepository refreshTokenRepository,
                          JwtTokenProvider tokenProvider,
                          CookieService cookieService,
-                         UserSubscriptionService userSubscriptionService) {
+                         UserSubscriptionService userSubscriptionService,
+                         AccountDeletionStore deletions) {
         this.mfaService = mfaService;
         this.userRepository = userRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.tokenProvider = tokenProvider;
         this.cookieService = cookieService;
         this.userSubscriptionService = userSubscriptionService;
+        this.deletions = deletions;
     }
 
     /**
@@ -199,6 +204,8 @@ public class MfaController {
             User user = userRepository.findById(userId)
                     .orElseThrow(() -> new UserNotFoundException("User not found"));
 
+            deletions.requireOpen(userId);
+
             // Ensure subscriptions are loaded
             var subscriptions = userSubscriptionService.ensureDefaultSubscriptions(user);
             user.setSubscriptions(subscriptions);
@@ -235,6 +242,8 @@ public class MfaController {
         } catch (UserNotFoundException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(new ErrorResponse(e.getMessage()));
+        } catch (AccountClosingException e) {
+            throw e; // ApiExceptionHandler answers this one
         } catch (Exception e) {
             log.error("Error verifying MFA", e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)

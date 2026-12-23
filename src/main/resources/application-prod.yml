@@ -59,6 +59,10 @@ spring.mail:
           enable: true
           required: true
 
+# Erase accounts whose waiting time is over. Only the live server does this.
+app.deletion:
+  job-enabled: true
+
 # Password reset configuration
 app.password-reset:
   token-expiry-minutes: 30

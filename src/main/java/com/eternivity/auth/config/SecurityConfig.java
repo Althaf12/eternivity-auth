@@ -49,6 +49,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 // Public auth endpoints
                 .requestMatchers("/api/auth/register", "/api/auth/login", "/api/auth/refresh", "/api/auth/google").permitAll()
+                // Keeping an account that is about to be deleted (public - uses the token sign-in gave)
+                .requestMatchers("/api/auth/deletion/cancel").permitAll()
                 // Password reset endpoints (public - no auth required)
                 .requestMatchers("/api/auth/forgot-password", "/api/auth/reset-password").permitAll()
                 // MFA verification during login (public - uses temp token, not regular auth)

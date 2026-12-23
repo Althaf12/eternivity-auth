@@ -58,13 +58,16 @@ public class AuthService {
     private final JwtTokenProvider tokenProvider;
     private final UserSubscriptionService userSubscriptionService;
 
+    private final AccountDeletionStore deletions;
+
     public AuthService(UserRepository userRepository,
                        UserSubscriptionRepository userSubscriptionRepository,
                        RefreshTokenRepository refreshTokenRepository,
                        OAuthAccountRepository oAuthAccountRepository,
                        PasswordEncoder passwordEncoder,
                        JwtTokenProvider tokenProvider,
-                       UserSubscriptionService userSubscriptionService) {
+                       UserSubscriptionService userSubscriptionService,
+                       AccountDeletionStore deletions) {
         this.userRepository = userRepository;
         this.userSubscriptionRepository = userSubscriptionRepository;
         this.refreshTokenRepository = refreshTokenRepository;
@@ -72,6 +75,7 @@ public class AuthService {
         this.passwordEncoder = passwordEncoder;
         this.tokenProvider = tokenProvider;
         this.userSubscriptionService = userSubscriptionService;
+        this.deletions = deletions;
     }
 
     /**
@@ -203,6 +207,8 @@ public class AuthService {
             return LoginResult.mfaRequired(tempToken, user);
         }
 
+        deletions.requireOpen(user.getUserId());
+
         // No MFA - generate full tokens
         // Ensure default subscriptions exist for existing users (assigns missing ones)
         List<UserSubscription> subscriptions = userSubscriptionService.ensureDefaultSubscriptions(user);
@@ -231,6 +237,8 @@ public class AuthService {
      */
     @Transactional
     public TokenPair completeMfaLogin(User user, String deviceInfo) {
+        deletions.requireOpen(user.getUserId());
+
         // Ensure default subscriptions exist
         List<UserSubscription> subscriptions = userSubscriptionService.ensureDefaultSubscriptions(user);
         user.setSubscriptions(subscriptions);
@@ -252,6 +260,9 @@ public class AuthService {
         // Get the user
         User user = userRepository.findById(UUID.fromString(storedToken.getUserId()))
                 .orElseThrow(() -> new UserNotFoundException("User not found"));
+        if (deletions.isClosing(user.getUserId())) {
+            throw new InvalidCredentialsException("Invalid or expired refresh token");
+        }
 
         // Ensure default subscriptions exist for users (assigns missing ones)
         List<UserSubscription> subscriptions = userSubscriptionService.ensureDefaultSubscriptions(user);

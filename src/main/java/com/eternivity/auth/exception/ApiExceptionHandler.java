@@ -22,6 +22,19 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("message", e.getMessage()));
     }
 
+    /** Every way of signing in answers this for an account whose owner asked to delete it. */
+    @ExceptionHandler(AccountClosingException.class)
+    public ResponseEntity<Map<String, String>> accountClosing(AccountClosingException e) {
+        Map<String, String> body = new java.util.HashMap<>();
+        body.put("code", "ACCOUNT_CLOSING");
+        body.put("message", e.getMessage());
+        if (e.getClosingToken() != null) {
+            body.put("closingToken", e.getClosingToken());
+            body.put("eraseOn", e.getEraseOn().toString());
+        }
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(body);
+    }
+
     /** A form field failed its @Valid rule: say which one, instead of an empty 403 from /error. */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<Map<String, String>> invalidField(MethodArgumentNotValidException e) {

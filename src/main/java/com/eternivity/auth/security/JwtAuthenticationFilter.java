@@ -1,5 +1,6 @@
 package com.eternivity.auth.security;
 
+import com.eternivity.auth.service.AccountDeletionStore;
 import com.eternivity.auth.service.CookieService;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
@@ -35,9 +36,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
 
     private final JwtTokenProvider tokenProvider;
+    private final AccountDeletionStore deletions;
 
-    public JwtAuthenticationFilter(JwtTokenProvider tokenProvider) {
+    public JwtAuthenticationFilter(JwtTokenProvider tokenProvider, AccountDeletionStore deletions) {
         this.tokenProvider = tokenProvider;
+        this.deletions = deletions;
     }
 
     @Override
@@ -62,7 +65,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             log.debug("JWT from request: {}", jwt != null ? "present (length=" + jwt.length() + ")" : "null");
 
             if (StringUtils.hasText(jwt)) {
-                boolean valid = tokenProvider.validateToken(jwt);
+                // A session from before the account was closed no longer counts
+                boolean valid = tokenProvider.validateToken(jwt)
+                        && !deletions.isClosing(tokenProvider.getUserIdFromToken(jwt));
                 log.debug("JWT validation result: {}", valid);
 
                 if (valid) {

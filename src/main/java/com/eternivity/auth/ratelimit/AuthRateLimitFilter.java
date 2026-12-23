@@ -26,7 +26,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     }
 
     private final List<Rule> rules = List.of(
-            new Rule("sign-in", List.of("/api/auth/login", "/api/auth/google", "/api/auth/mfa/verify"),
+            new Rule("sign-in", List.of("/api/auth/login", "/api/auth/google", "/api/auth/mfa/verify",
+                    "/api/auth/deletion", "/api/auth/deletion/cancel"),
                     new RateLimiter(20, 5 * MINUTE)),
             new Rule("register", List.of("/api/auth/register"), new RateLimiter(10, 60 * MINUTE)),
             new Rule("reset-mail", List.of("/api/auth/forgot-password", "/api/auth/password-reset"),

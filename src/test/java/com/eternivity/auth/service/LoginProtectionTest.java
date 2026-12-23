@@ -36,7 +36,8 @@ class LoginProtectionTest {
     @BeforeEach
     void setUp() {
         auth = new AuthService(users, mock(UserSubscriptionRepository.class), mock(RefreshTokenRepository.class),
-                mock(OAuthAccountRepository.class), encoder, mock(JwtTokenProvider.class), mock(UserSubscriptionService.class));
+                mock(OAuthAccountRepository.class), encoder, mock(JwtTokenProvider.class), mock(UserSubscriptionService.class),
+                mock(AccountDeletionStore.class));
         User user = new User();
         user.setUserId(UUID.randomUUID());
         user.setUsername("alex");

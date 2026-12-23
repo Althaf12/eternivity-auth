@@ -39,6 +39,14 @@ public class JwtTokenProvider {
     public static final String TOKEN_TYPE_ACCESS = "access";
     public static final String TOKEN_TYPE_MFA_TEMP = "mfa_temp";
 
+    /** Lets someone keep an account they asked to delete. Gives no access to anything else. */
+    public static final String TOKEN_TYPE_ACCOUNT_CLOSING = "account_closing";
+    /** Sent by this service to the apps' /api/internal/account endpoints, never to a browser. */
+    public static final String TOKEN_TYPE_ACCOUNT_SERVICE = "account_service";
+
+    private static final long ACCOUNT_CLOSING_TOKEN_EXPIRATION = 15 * 60 * 1000;
+    private static final long ACCOUNT_SERVICE_TOKEN_EXPIRATION = 5 * 60 * 1000;
+
     // MFA temp token expiration: 2 minutes
     private static final long MFA_TEMP_TOKEN_EXPIRATION = 2 * 60 * 1000;
 
@@ -224,6 +232,37 @@ public class JwtTokenProvider {
      * Validate MFA temporary token and return user ID if valid.
      */
     public UUID validateMfaTempToken(String token) {
+        return subjectOf(token, TOKEN_TYPE_MFA_TEMP);
+    }
+
+    public String generateClosingToken(UUID userId) {
+        return shortToken(userId, TOKEN_TYPE_ACCOUNT_CLOSING, ACCOUNT_CLOSING_TOKEN_EXPIRATION, Map.of());
+    }
+
+    /** The user a closing token was made for, or null if it is not a valid one. */
+    public UUID validateClosingToken(String token) {
+        return subjectOf(token, TOKEN_TYPE_ACCOUNT_CLOSING);
+    }
+
+    /** @param action pause, resume or erase; the token works for that one only */
+    public String generateAccountServiceToken(UUID userId, String action) {
+        return shortToken(userId, TOKEN_TYPE_ACCOUNT_SERVICE, ACCOUNT_SERVICE_TOKEN_EXPIRATION, Map.of("action", action));
+    }
+
+    private String shortToken(UUID userId, String type, long lifetimeMillis, Map<String, Object> extraClaims) {
+        Date now = new Date();
+        return Jwts.builder()
+                .claims(extraClaims)
+                .subject(userId.toString())
+                .claim("type", type)
+                .issuer(issuer)
+                .issuedAt(now)
+                .expiration(new Date(now.getTime() + lifetimeMillis))
+                .signWith(getSigningKey(), Jwts.SIG.HS256)
+                .compact();
+    }
+
+    private UUID subjectOf(String token, String type) {
         try {
             Claims claims = Jwts.parser()
                     .verifyWith(getSigningKey())
@@ -232,13 +271,13 @@ public class JwtTokenProvider {
                     .getPayload();
 
             String tokenType = claims.get("type", String.class);
-            if (!TOKEN_TYPE_MFA_TEMP.equals(tokenType)) {
+            if (!type.equals(tokenType)) {
                 return null;
             }
 
             return UUID.fromString(claims.getSubject());
         } catch (Exception e) {
-            log.debug("Invalid MFA temp token", e);
+            log.debug("Invalid {} token", type, e);
             return null;
         }
     }

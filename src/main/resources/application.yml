@@ -16,3 +16,17 @@ spring:
         format_sql: true
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
+
+# "Delete my account". Asking closes the account; after the waiting time every app erases its data.
+app:
+  deletion:
+    grace-days: 14
+    cron: "0 20 * * * *"
+    # Off by default: the local profile uses the live database
+    job-enabled: false
+    alert-email: privacy@eternivity.com
+    apps:
+      expense-tracker: http://127.0.0.1:8081
+      password-vault: http://127.0.0.1:8082
+      cricket-scorer: http://127.0.0.1:8083
+      task-reminder: http://127.0.0.1:8084

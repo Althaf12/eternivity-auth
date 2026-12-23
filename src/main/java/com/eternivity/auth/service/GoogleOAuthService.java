@@ -4,6 +4,7 @@ import com.eternivity.auth.entity.OAuthAccount;
 import com.eternivity.auth.entity.RefreshToken;
 import com.eternivity.auth.entity.User;
 import com.eternivity.auth.entity.UserSubscription;
+import com.eternivity.auth.exception.AccountClosingException;
 import com.eternivity.auth.exception.OAuthAuthenticationException;
 import com.eternivity.auth.repository.OAuthAccountRepository;
 import com.eternivity.auth.repository.RefreshTokenRepository;
@@ -45,6 +46,7 @@ public class GoogleOAuthService {
     private final UserSubscriptionService userSubscriptionService;
     private final JwtTokenProvider tokenProvider;
     private final PasswordEncoder passwordEncoder;
+    private final AccountDeletionStore deletions;
 
     private GoogleIdTokenVerifier verifier;
 
@@ -53,13 +55,15 @@ public class GoogleOAuthService {
                               RefreshTokenRepository refreshTokenRepository,
                               UserSubscriptionService userSubscriptionService,
                               JwtTokenProvider tokenProvider,
-                              PasswordEncoder passwordEncoder) {
+                              PasswordEncoder passwordEncoder,
+                              AccountDeletionStore deletions) {
         this.userRepository = userRepository;
         this.oAuthAccountRepository = oAuthAccountRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.userSubscriptionService = userSubscriptionService;
         this.tokenProvider = tokenProvider;
         this.passwordEncoder = passwordEncoder;
+        this.deletions = deletions;
     }
 
     /**
@@ -137,7 +141,8 @@ public class GoogleOAuthService {
      * @param deviceInfo    Device information for refresh token tracking
      * @return GoogleAuthResult that may require MFA verification
      */
-    @Transactional
+    // Linking Google to an account must last even when that account turns out to be closing
+    @Transactional(noRollbackFor = AccountClosingException.class)
     public GoogleAuthResult authenticateWithGoogleMfa(String idTokenString, String deviceInfo) {
         if (verifier == null) {
             throw new OAuthAuthenticationException("Google OAuth is not configured");
@@ -232,6 +237,23 @@ public class GoogleOAuthService {
         User newUser = registerNewGoogleUser(email, name, googleUserId, pictureUrl);
         // New users don't have MFA enabled, so no MFA check needed
         return GoogleAuthResult.success(createTokenPairForUser(newUser, deviceInfo, pictureUrl));
+    }
+
+    /** Proves that the person now at the keyboard owns this account's Google sign-in. */
+    public void requireRecentSignIn(User user, String idTokenString) {
+        if (verifier == null) {
+            throw new OAuthAuthenticationException("Google OAuth is not configured");
+        }
+        GoogleIdToken.Payload payload = verifyGoogleToken(idTokenString).getPayload();
+        boolean linked = oAuthAccountRepository.findByUserAndProvider(user, PROVIDER_GOOGLE)
+                .filter(account -> account.getProviderUserId().equals(payload.getSubject())).isPresent();
+        if (!linked) {
+            throw new OAuthAuthenticationException("That is a different Google account. Choose the one you sign in with.");
+        }
+        Long issuedAt = payload.getIssuedAtTimeSeconds();
+        if (issuedAt == null || issuedAt < System.currentTimeMillis() / 1000 - 600) {
+            throw new OAuthAuthenticationException("That Google sign-in is too old. Please confirm with Google again.");
+        }
     }
 
     /**
@@ -339,6 +361,8 @@ public class GoogleOAuthService {
      * Create token pair for authenticated user.
      */
     private AuthService.TokenPair createTokenPairForUser(User user, String deviceInfo, String profileImageUrl) {
+        deletions.requireOpen(user.getUserId());
+
         // Ensure default subscriptions exist
         List<UserSubscription> subscriptions = userSubscriptionService.ensureDefaultSubscriptions(user);
         user.setSubscriptions(subscriptions);
