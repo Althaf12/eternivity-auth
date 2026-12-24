@@ -138,6 +138,12 @@
 
     <dependencyManagement>
         <dependencies>
+            <!-- google-api-client brings an older Guava with a known memory hole (CVE-2026-102554) -->
+            <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>33.8.0-jre</version>
+            </dependency>
             <dependency>
                 <groupId>org.springframework.cloud</groupId>
                 <artifactId>spring-cloud-dependencies</artifactId>
@@ -150,6 +156,19 @@
 
     <build>
         <plugins>
+            <!-- Java 23 and later run Lombok only when it is named here -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
             <!-- Ensure the Spring Boot maven plugin repackages the jar correctly -->
             <plugin>
                 <groupId>org.springframework.boot</groupId>
