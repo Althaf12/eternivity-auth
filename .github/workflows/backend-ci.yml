@@ -5,7 +5,7 @@ name: Eternivity Auth
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "develop"]
   pull_request:
   workflow_dispatch:
 
@@ -64,3 +64,31 @@ jobs:
       - name: Clean up
         if: always()
         run: rm -f "$RUNNER_TEMP/deploy_key"
+
+  # The develop branch goes to the test server at home. That server fetches this build itself every few
+  # minutes, so GitHub needs no access to the home network.
+  publish-test:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: eternivity-auth-test-build
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: backend-jar
+          path: in
+      - name: Publish the build for the test server
+        run: |
+          mkdir build
+          cp in/app.jar build/build.jar
+          printf '%s %s\n' "$(sha256sum build/build.jar | cut -d' ' -f1)" "$GITHUB_SHA" > build/build.txt
+          gh release view test-build >/dev/null 2>&1 || gh release create test-build --prerelease --target develop \
+            --title "Test build" --notes "The latest develop build, for the test server. Not for production."
+          gh release upload test-build build/build.jar build/build.txt --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
