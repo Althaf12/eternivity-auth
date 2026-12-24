@@ -1,47 +1,66 @@
-name: Eternivity Auth Deploy on RP5 (Self-hosted)
+# Tests and builds on GitHub's machines, then sends the finished jar to the production server.
+# The deploy key can only install this one app; the server checks its health and goes back to the
+# previous version if it does not start.
+name: Eternivity Auth
 
 on:
   push:
     branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  deploy:
-    runs-on: self-hosted
-
+  test:
+    runs-on: ubuntu-22.04
     steps:
-      - name: Update backend code
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      # The tests start a throwaway MariaDB, which needs these.
+      - run: sudo apt-get update && sudo apt-get install -y libaio1 libncurses5
+      - run: mvn -B verify
+      - name: Pick the runnable jar
+        if: github.event_name != 'pull_request'
         run: |
-          sudo -u eternivity git -C /opt/eternivity-auth pull origin main
+          jars=$(find target -maxdepth 1 -name '*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' ! -name 'original-*')
+          test "$(echo "$jars" | wc -l)" -eq 1
+          cp "$jars" app.jar
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: backend-jar
+          path: app.jar
+          if-no-files-found: error
+          retention-days: 7
 
-      - name: Build backend
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: eternivity-auth-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: backend-jar
+      - name: Install on the production server
+        env:
+          DEPLOY_KEY: ${{ secrets.PROD_DEPLOY_KEY }}
         run: |
-          cd /opt/eternivity-auth
-          sudo -u eternivity mvn clean package -DskipTests
-
-      - name: Restart backend service
-        run: |
-          sudo systemctl restart eternivity-auth
-
-      # systemctl restart succeeds as soon as systemd accepts it, even if the app then crashes.
-      # Wait for the app to answer on its port (Tomcat opens it only once startup has finished);
-      # any status below 500 means it is up, 401 included. Fail the run otherwise.
-      - name: Check the backend started
-        timeout-minutes: 4
-        run: |
-          for i in $(seq 1 60); do
-            sleep 3
-            code=$(curl -s -o /dev/null -m 3 -w "%{http_code}" http://127.0.0.1:8080/api/auth/me || true)
-            if [ "$code" != "000" ] && [ "$code" -lt 500 ]; then
-              sleep 5
-              if systemctl is-active --quiet eternivity-auth; then
-                echo "eternivity-auth is up (HTTP $code after about $((i * 3)) seconds)."
-                exit 0
-              fi
-            fi
-          done
-          echo "::error::eternivity-auth did not start within 3 minutes (state: $(systemctl is-active eternivity-auth || true))."
-          echo "The log is not printed here, as it would end up in GitHub. On the Pi run: journalctl -u eternivity-auth -n 100"
-          exit 1
-
-      - name: Done
-        run: echo "Eternivity Auth deployed successfully."
+          install -m 600 /dev/null "$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
+          echo '129.203.43.246 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICFFA9NaSVbu3uKN7jaUj4RvhTGDA1tnAdK6zS3JfoBG' > "$RUNNER_TEMP/known_hosts"
+          ssh -i "$RUNNER_TEMP/deploy_key" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o ServerAliveInterval=15 \
+            deploy@129.203.43.246 "$GITHUB_SHA" < app.jar
+      - name: Clean up
+        if: always()
+        run: rm -f "$RUNNER_TEMP/deploy_key"
