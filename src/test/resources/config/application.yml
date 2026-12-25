@@ -1,0 +1,4 @@
+# Added on top of the main application.yml in every test: a free port, so tests never clash with a running app
+management:
+  server:
+    port: 0
