@@ -45,7 +45,7 @@ google:
   client-id: ${google_client_id}
   client-secret: ${google_client_secret}
 
-# Mail configuration for password reset
+# Mail configuration for sign-up codes and password reset
 spring.mail:
   host: smtp.gmail.com
   port: 587
@@ -58,6 +58,10 @@ spring.mail:
         starttls:
           enable: true
           required: true
+        # Someone creating an account waits for this mail: give up rather than hang (milliseconds)
+        connectiontimeout: 10000
+        timeout: 15000
+        writetimeout: 15000
 
 # Erase accounts whose waiting time is over. Only the live server does this.
 app.deletion:

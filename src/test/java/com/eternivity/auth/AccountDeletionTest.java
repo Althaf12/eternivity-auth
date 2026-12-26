@@ -44,7 +44,6 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -245,7 +244,7 @@ class AccountDeletionTest {
         assertThat(post("/deletion/cancel", "{\"closingToken\":\"" + access + "\"}", null).status()).isEqualTo(409);
         assertThat(get("/me", s).status()).isEqualTo(200);
         assertThat(told).isEmpty();
-        verify(mail, never()).send(any(SimpleMailMessage.class));
+        verify(mail, never()).send(argThat((SimpleMailMessage m) -> m != null && !m.getSubject().contains("Eternivity code")));
     }
 
     @Test
@@ -315,9 +314,12 @@ class AccountDeletionTest {
     }
 
     private Session register(String name) throws Exception {
-        Answer a = post("/register", "{\"username\":\"" + name + "\",\"email\":\"" + name + "@example.com\",\"password\":\"" + PASSWORD + "\"}", null);
-        assertThat(a.status()).as(a.body()).isEqualTo(201);
-        return a.session();
+        String email = name + "@example.com";
+        Answer asked = post("/register", "{\"username\":\"" + name + "\",\"email\":\"" + email + "\",\"password\":\"" + PASSWORD + "\",\"emailCode\":true}", null);
+        assertThat(asked.status()).as(asked.body()).isEqualTo(202);
+        Answer made = post("/register/verify", "{\"signupToken\":\"" + field(asked, "signupToken") + "\",\"code\":\"" + SignupTest.newestCode(mail, email) + "\"}", null);
+        assertThat(made.status()).as(made.body()).isEqualTo(201);
+        return made.session();
     }
 
     private Answer login(String name) throws Exception {

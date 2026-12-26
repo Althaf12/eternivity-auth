@@ -209,11 +209,12 @@ public class GoogleOAuthService {
             User user = existingUser.get();
             logger.info("Google OAuth: Linking Google account to existing user: {}", user.getUserId());
 
-            // Registration does not verify the email, so anyone could have created this account with
-            // the owner's address and a password of their own (audit H3). Google has now proved who owns
-            // the address. If the account was never linked to Google before, its password was never
-            // proven to be the owner's: remove it and end every session. The owner can set a new
-            // password from their profile. MFA stays, as it protects a genuine owner.
+            // Accounts made before December 2026 never confirmed their email, and nothing records which ones
+            // have since, so anyone could have created this account with the owner's address and a password
+            // of their own (audit H3). Google has now proved who owns the address. If the account was never
+            // linked to Google before, its password was never proven to be the owner's: remove it and end
+            // every session. The owner can set a new password from their profile. MFA stays, as it protects
+            // a genuine owner.
             boolean emailProvenBefore = oAuthAccountRepository.existsByUser_UserIdAndProvider(user.getUserId(), PROVIDER_GOOGLE);
             if (!emailProvenBefore && user.getPasswordHash() != null) {
                 user.setPasswordHash(null);

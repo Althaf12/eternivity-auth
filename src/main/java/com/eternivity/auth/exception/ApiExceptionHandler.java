@@ -22,6 +22,26 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("message", e.getMessage()));
     }
 
+    @ExceptionHandler(UserAlreadyExistsException.class)
+    public ResponseEntity<Map<String, String>> alreadyExists(UserAlreadyExistsException e) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("code", "ALREADY_EXISTS", "message", e.getMessage()));
+    }
+
+    @ExceptionHandler(SignupEndedException.class)
+    public ResponseEntity<Map<String, String>> signupEnded(SignupEndedException e) {
+        return ResponseEntity.status(HttpStatus.GONE).body(Map.of("code", "SIGNUP_ENDED", "message", e.getMessage()));
+    }
+
+    @ExceptionHandler(TooManyAttemptsException.class)
+    public ResponseEntity<Map<String, String>> tooMany(TooManyAttemptsException e) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of("message", e.getMessage()));
+    }
+
+    @ExceptionHandler(MailSendingException.class)
+    public ResponseEntity<Map<String, String>> mailNotSent(MailSendingException e) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("message", e.getMessage()));
+    }
+
     /** Every way of signing in answers this for an account whose owner asked to delete it. */
     @ExceptionHandler(AccountClosingException.class)
     public ResponseEntity<Map<String, String>> accountClosing(AccountClosingException e) {
