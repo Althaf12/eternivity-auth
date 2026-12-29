@@ -39,6 +39,9 @@ app:
     allowed-origins: ${cors_allowed_origins}
     allow-credentials: true
   allowed-redirect-domains: ${allowed_redirect_domains}
+  admin:
+    # Comma-separated user IDs with the admin role. Empty means nobody. Expense Tracker has the same setting.
+    user-ids: ${admin_user_ids:}
 
 # Google OAuth 2.0 configuration
 google:

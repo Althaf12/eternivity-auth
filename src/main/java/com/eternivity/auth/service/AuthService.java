@@ -17,6 +17,7 @@ import com.eternivity.auth.repository.UserRepository;
 import com.eternivity.auth.repository.UserSubscriptionRepository;
 import com.eternivity.auth.repository.OAuthAccountRepository;
 import com.eternivity.auth.security.JwtTokenProvider;
+import com.eternivity.auth.security.Roles;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,6 +59,7 @@ public class AuthService {
     private final UserSubscriptionService userSubscriptionService;
 
     private final AccountDeletionStore deletions;
+    private final Roles roles;
 
     public AuthService(UserRepository userRepository,
                        UserSubscriptionRepository userSubscriptionRepository,
@@ -66,7 +68,8 @@ public class AuthService {
                        PasswordEncoder passwordEncoder,
                        JwtTokenProvider tokenProvider,
                        UserSubscriptionService userSubscriptionService,
-                       AccountDeletionStore deletions) {
+                       AccountDeletionStore deletions,
+                       Roles roles) {
         this.userRepository = userRepository;
         this.userSubscriptionRepository = userSubscriptionRepository;
         this.refreshTokenRepository = refreshTokenRepository;
@@ -75,6 +78,7 @@ public class AuthService {
         this.tokenProvider = tokenProvider;
         this.userSubscriptionService = userSubscriptionService;
         this.deletions = deletions;
+        this.roles = roles;
     }
 
     /**
@@ -339,7 +343,8 @@ public class AuthService {
                 profileImageUrl,
                 hasPassword,
                 authProviders,
-                mfaEnabled
+                mfaEnabled,
+                roles.of(user.getUserId())
         );
     }
 

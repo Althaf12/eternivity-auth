@@ -2,7 +2,6 @@ package com.eternivity.auth.security;
 
 import com.eternivity.auth.service.AccountDeletionStore;
 import com.eternivity.auth.service.CookieService;
-import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
@@ -23,12 +22,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collection;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -37,10 +32,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider tokenProvider;
     private final AccountDeletionStore deletions;
+    private final Roles roles;
 
-    public JwtAuthenticationFilter(JwtTokenProvider tokenProvider, AccountDeletionStore deletions) {
+    public JwtAuthenticationFilter(JwtTokenProvider tokenProvider, AccountDeletionStore deletions, Roles roles) {
         this.tokenProvider = tokenProvider;
         this.deletions = deletions;
+        this.roles = roles;
     }
 
     @Override
@@ -75,35 +72,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     String username = tokenProvider.getUsernameFromToken(jwt);
                     log.debug("JWT valid for userId={}, username={}", userId, username);
 
-                    // Extract roles/authorities from token claims, if present
-                    Collection<GrantedAuthority> authorities = new ArrayList<>();
-                    try {
-                        Claims claims = tokenProvider.getAllClaimsFromToken(jwt);
-                        Object rolesObj = claims.get("roles");
-
-                        if (rolesObj instanceof String rolesStr) {
-                            authorities = Arrays.stream(rolesStr.split(","))
-                                    .map(String::trim)
-                                    .filter(s -> !s.isEmpty())
-                                    .map(r -> r.startsWith("ROLE_") ? r : "ROLE_" + r)
-                                    .map(SimpleGrantedAuthority::new)
-                                    .collect(Collectors.toList());
-                        } else if (rolesObj instanceof List) {
-                            @SuppressWarnings("unchecked")
-                            List<Object> list = (List<Object>) rolesObj;
-                            authorities = list.stream()
-                                    .filter(Objects::nonNull)
-                                    .map(Object::toString)
-                                    .map(r -> r.startsWith("ROLE_") ? r : "ROLE_" + r)
-                                    .map(SimpleGrantedAuthority::new)
-                                    .collect(Collectors.toList());
-                        }
-                    } catch (Exception ex) {
-                        log.debug("Failed to extract roles from JWT claims, will fall back to default role", ex);
-                    }
-
-                    if (authorities.isEmpty()) {
-                        authorities = List.of(new SimpleGrantedAuthority("ROLE_USER"));
+                    // The role comes from this server's settings, never from the token
+                    List<GrantedAuthority> authorities = new ArrayList<>();
+                    authorities.add(new SimpleGrantedAuthority("ROLE_" + Roles.USER));
+                    if (Roles.ADMIN.equals(roles.of(userId))) {
+                        authorities.add(new SimpleGrantedAuthority("ROLE_" + Roles.ADMIN));
                     }
 
                     UsernamePasswordAuthenticationToken authentication =
