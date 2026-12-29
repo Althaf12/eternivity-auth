@@ -82,7 +82,7 @@ class MetricsPortTest {
     @Test
     void theManagementPortServesOnlyHealthAndMetrics() throws Exception {
         String id = UUID.randomUUID().toString();
-        fetch(port, "/api/auth/unknown/" + id, true);
+        assertThat(fetch(port, "/api/auth/unknown/" + id, true).headers().firstValue("X-Request-Id")).isPresent();
 
         HttpResponse<String> metrics = fetch(managementPort, "/actuator/prometheus", false);
         assertThat(metrics.statusCode()).isEqualTo(200);

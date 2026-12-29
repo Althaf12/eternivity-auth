@@ -54,3 +54,8 @@ management:
       # How many requests finished within each of these times; the dashboard works out the slowest 5% from them
       slo:
         "[http.server.requests]": 5ms,10ms,25ms,50ms,75ms,100ms,150ms,200ms,300ms,500ms,750ms,1s,1500ms,2500ms,5s,10s
+
+# Every line logged during a request carries its ID (RequestLogFilter)
+logging:
+  pattern:
+    correlation: "%X{requestLabel}"
