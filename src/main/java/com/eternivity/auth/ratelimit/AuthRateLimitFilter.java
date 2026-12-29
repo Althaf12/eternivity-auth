@@ -30,6 +30,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                     "/api/auth/deletion", "/api/auth/deletion/cancel"),
                     new RateLimiter(20, 5 * MINUTE)),
             new Rule("register", List.of("/api/auth/register"), new RateLimiter(10, 60 * MINUTE)),
+            new Rule("sign-up code", List.of("/api/auth/register/verify"), new RateLimiter(30, 15 * MINUTE)),
+            new Rule("sign-up mail", List.of("/api/auth/register/resend"), new RateLimiter(10, 60 * MINUTE)),
             new Rule("reset-mail", List.of("/api/auth/forgot-password", "/api/auth/password-reset"),
                     new RateLimiter(5, 15 * MINUTE)),
             new Rule("reset", List.of("/api/auth/reset-password"), new RateLimiter(10, 15 * MINUTE)),

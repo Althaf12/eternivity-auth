@@ -49,6 +49,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 // Public auth endpoints
                 .requestMatchers("/api/auth/register", "/api/auth/login", "/api/auth/refresh", "/api/auth/google").permitAll()
+                // Finishing a sign-up (public - uses the token /register gave and the emailed code)
+                .requestMatchers("/api/auth/register/verify", "/api/auth/register/resend").permitAll()
                 // Keeping an account that is about to be deleted (public - uses the token sign-in gave)
                 .requestMatchers("/api/auth/deletion/cancel").permitAll()
                 // Password reset endpoints (public - no auth required)

@@ -8,6 +8,7 @@ import com.eternivity.auth.dto.MfaVerifyRequest;
 import com.eternivity.auth.dto.RegisterRequest;
 import com.eternivity.auth.dto.ResetPasswordRequest;
 import com.eternivity.auth.dto.SetPasswordRequest;
+import com.eternivity.auth.dto.SignupCodeRequest;
 import com.eternivity.auth.dto.UserInfoResponse;
 import com.eternivity.auth.dto.PasswordChangeRequest;
 import com.eternivity.auth.entity.RefreshToken;
@@ -18,7 +19,6 @@ import com.eternivity.auth.exception.TooManyAttemptsException;
 import com.eternivity.auth.exception.InvalidTokenException;
 import com.eternivity.auth.exception.MfaException;
 import com.eternivity.auth.exception.OAuthAuthenticationException;
-import com.eternivity.auth.exception.UserAlreadyExistsException;
 import com.eternivity.auth.exception.UserNotFoundException;
 import com.eternivity.auth.repository.RefreshTokenRepository;
 import com.eternivity.auth.repository.UserRepository;
@@ -28,6 +28,7 @@ import com.eternivity.auth.service.CookieService;
 import com.eternivity.auth.service.GoogleOAuthService;
 import com.eternivity.auth.service.MfaService;
 import com.eternivity.auth.service.PasswordResetService;
+import com.eternivity.auth.service.SignupService;
 import com.eternivity.auth.service.UserSubscriptionService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -44,6 +45,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -53,6 +55,7 @@ public class AuthController {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AuthController.class);
 
     private final AuthService authService;
+    private final SignupService signupService;
     private final CookieService cookieService;
     private final GoogleOAuthService googleOAuthService;
     private final PasswordResetService passwordResetService;
@@ -66,6 +69,7 @@ public class AuthController {
     private String allowedRedirectDomains;
 
     public AuthController(AuthService authService,
+                         SignupService signupService,
                          CookieService cookieService,
                          GoogleOAuthService googleOAuthService,
                          PasswordResetService passwordResetService,
@@ -75,6 +79,7 @@ public class AuthController {
                          JwtTokenProvider tokenProvider,
                          UserSubscriptionService userSubscriptionService) {
         this.authService = authService;
+        this.signupService = signupService;
         this.cookieService = cookieService;
         this.googleOAuthService = googleOAuthService;
         this.passwordResetService = passwordResetService;
@@ -85,39 +90,43 @@ public class AuthController {
         this.userSubscriptionService = userSubscriptionService;
     }
 
+    /** First step of creating an account: emails a code. The account is made by /register/verify. */
     @PostMapping("/register")
-    public ResponseEntity<?> register(
-            @Valid @RequestBody RegisterRequest request,
-            @RequestParam(value = "redirect_uri", required = false) String redirectUri,
+    public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest request) {
+        if (!request.isEmailCode()) {
+            // An app from before email codes would show nothing to type the code into
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new ErrorResponse(
+                    "New accounts now need a code we email you. Update this app, or create your account at eternivity.com in a browser and sign in here."));
+        }
+        String token = signupService.start(request);
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(Map.of("status", "EMAIL_CODE_REQUIRED", "signupToken", token));
+    }
+
+    @PostMapping("/register/resend")
+    public ResponseEntity<?> resendSignupCode(@Valid @RequestBody SignupCodeRequest request) {
+        signupService.resend(request.getSignupToken());
+        return ResponseEntity.ok(new MessageResponse("We sent a new code"));
+    }
+
+    @PostMapping("/register/verify")
+    public ResponseEntity<?> verifySignup(
+            @Valid @RequestBody SignupCodeRequest request,
             HttpServletRequest httpRequest,
             HttpServletResponse response) {
-        try {
-            String deviceInfo = getDeviceInfo(httpRequest);
-            AuthService.TokenPair tokenPair = authService.register(request, deviceInfo);
+        AuthService.TokenPair tokenPair = signupService.confirm(
+                request.getSignupToken(), request.getCode(), getDeviceInfo(httpRequest));
 
-            // Set HttpOnly cookies for SSO
-            cookieService.addAccessTokenCookie(response, tokenPair.getAccessToken());
-            cookieService.addRefreshTokenCookie(response, tokenPair.getRefreshToken());
+        // Set HttpOnly cookies for SSO
+        cookieService.addAccessTokenCookie(response, tokenPair.getAccessToken());
+        cookieService.addRefreshTokenCookie(response, tokenPair.getRefreshToken());
 
-            // Handle redirect if provided
-            if (isValidRedirectUri(redirectUri)) {
-                response.sendRedirect(redirectUri);
-                return null;
-            }
-
-            return ResponseEntity.status(HttpStatus.CREATED).body(new AuthSuccessResponse(
-                    "Registration successful",
-                    tokenPair.getUser().getUsername(),
-                    tokenPair.getUser().getEmail(),
-                    tokenPair.getProfileImageUrl()
-            ));
-        } catch (UserAlreadyExistsException e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(new ErrorResponse(e.getMessage()));
-        } catch (IOException e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(new ErrorResponse("Redirect failed"));
-        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(new AuthSuccessResponse(
+                "Registration successful",
+                tokenPair.getUser().getUsername(),
+                tokenPair.getUser().getEmail(),
+                tokenPair.getProfileImageUrl()
+        ));
     }
 
     @PostMapping("/login")

@@ -2,7 +2,6 @@ package com.eternivity.auth.service;
 
 import com.eternivity.auth.dto.AuthResponse;
 import com.eternivity.auth.dto.LoginRequest;
-import com.eternivity.auth.dto.RegisterRequest;
 import com.eternivity.auth.dto.UserInfoResponse;
 import com.eternivity.auth.entity.RefreshToken;
 import com.eternivity.auth.entity.User;
@@ -142,25 +141,25 @@ public class AuthService {
         public User getUser() { return user; }
     }
 
-    @Transactional
-    public TokenPair register(RegisterRequest request, String deviceInfo) {
-        // Check if username already exists
-        if (userRepository.existsByUsername(request.getUsername())) {
+    /** Says so when a new account cannot have this username or email. */
+    public void requireAvailable(String username, String email) {
+        if (userRepository.existsByUsername(username)) {
             throw new UserAlreadyExistsException("Username is already taken");
         }
-
-        // Check if email already exists
-        if (userRepository.existsByEmail(request.getEmail())) {
+        if (userRepository.existsByEmail(email)) {
             throw new UserAlreadyExistsException("Email is already in use");
         }
+    }
 
-        // Create new user
+    /** Only for {@link SignupService}, once the person has proved that they can read this address. */
+    @Transactional
+    public TokenPair createAccount(String username, String email, String passwordHash, String deviceInfo) {
+        requireAvailable(username, email); // someone may have taken either while the email was on its way
+
         User user = new User();
-        user.setUsername(request.getUsername());
-        user.setEmail(request.getEmail());
-        PasswordRules.requireAcceptable(request.getPassword());
-        user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
-
+        user.setUsername(username);
+        user.setEmail(email);
+        user.setPasswordHash(passwordHash);
         User savedUser = userRepository.save(user);
 
         // Assign default free subscriptions for all available services
@@ -440,18 +439,6 @@ public class AuthService {
 
         // For non-OAuth flows we don't have a profile image URL
         return new TokenPair(accessToken, refreshToken, user, null, mfaVerified);
-    }
-
-    /**
-     * @deprecated Use register(RegisterRequest, String) instead
-     */
-    @Deprecated
-    @Transactional
-    public AuthResponse register(RegisterRequest request) {
-        TokenPair tokenPair = register(request, null);
-        return new AuthResponse(tokenPair.getAccessToken(),
-                tokenPair.getUser().getUsername(),
-                tokenPair.getUser().getEmail());
     }
 
     /**
