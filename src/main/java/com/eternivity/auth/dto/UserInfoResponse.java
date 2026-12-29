@@ -21,6 +21,7 @@ public class UserInfoResponse {
     private boolean hasPassword; // true if user has set a local password
     private List<String> authProviders; // e.g., ["LOCAL", "GOOGLE"]
     private boolean mfaEnabled; // true if MFA is enabled for the user
+    private String role = "USER"; // "ADMIN" or "USER"
 
     // Constructor without MFA for backward compatibility
     public UserInfoResponse(UUID userId, String username, String email, Map<String, ServiceInfo> services,

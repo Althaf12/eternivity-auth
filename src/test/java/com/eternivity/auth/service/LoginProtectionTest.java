@@ -9,6 +9,7 @@ import com.eternivity.auth.repository.RefreshTokenRepository;
 import com.eternivity.auth.repository.UserRepository;
 import com.eternivity.auth.repository.UserSubscriptionRepository;
 import com.eternivity.auth.security.JwtTokenProvider;
+import com.eternivity.auth.security.Roles;
 import com.eternivity.auth.security.PasswordRules;
 import com.eternivity.auth.exception.BadRequestException;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,7 +38,7 @@ class LoginProtectionTest {
     void setUp() {
         auth = new AuthService(users, mock(UserSubscriptionRepository.class), mock(RefreshTokenRepository.class),
                 mock(OAuthAccountRepository.class), encoder, mock(JwtTokenProvider.class), mock(UserSubscriptionService.class),
-                mock(AccountDeletionStore.class));
+                mock(AccountDeletionStore.class), new Roles(""));
         User user = new User();
         user.setUserId(UUID.randomUUID());
         user.setUsername("alex");
